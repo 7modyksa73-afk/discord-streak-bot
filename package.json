@@ -1,0 +1,20 @@
+{
+  "name": "discord-streak-bot",
+  "version": "1.0.0",
+  "description": "بوت ديسكورد لتتبع الستريك اليومي مع تغيير الأسماء والرتب الملونة",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "better-sqlite3": "^9.4.3",
+    "discord.js": "^14.16.3",
+    "dotenv": "^16.4.5"
+  },
+  "keywords": ["discord", "bot", "streak", "arabic"],
+  "license": "MIT"
+}
