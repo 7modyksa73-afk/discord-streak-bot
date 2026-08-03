@@ -1,7 +1,7 @@
 require('dotenv').config();
 const { Client, GatewayIntentBits, Partials } = require('discord.js');
 const { connectDB } = require('./database');
-const { handleMessage } = require('./streakManager');
+const { handleMessage, handleDMMessage } = require('./streakManager');
 const { startScheduler } = require('./scheduler');
 const { ensureMilestoneRoles } = require('./roleManager');
 
@@ -54,6 +54,12 @@ async function main() {
 
   client.on('messageCreate', async (message) => {
     try {
+      // DM channel — handle enable/disable commands only
+      if (!message.guild) {
+        await handleDMMessage(message, client);
+        return;
+      }
+      // Server channel — full streak handling
       await handleMessage(message);
     } catch (err) {
       console.error('Error handling message:', err);

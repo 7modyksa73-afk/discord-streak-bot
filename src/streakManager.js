@@ -42,17 +42,6 @@ async function handleMessage(message) {
   const member  = message.member || await message.guild.members.fetch(userId).catch(() => null);
   if (!member) return;
 
-  const content = message.content.trim();
-
-  if (content === 'الغاء الستريك') {
-    await handleDisableStreak(message, member, userId, guildId);
-    return;
-  }
-  if (content === 'تفعيل الستريك') {
-    await handleEnableStreak(message, member, userId, guildId);
-    return;
-  }
-
   let record = await db.getUser(userId, guildId);
   const now   = Date.now();
   const today = todayStr();
@@ -213,4 +202,85 @@ async function handleEnableStreak(message, member, userId, guildId) {
   await message.reply('✅ تم تفعيل الستريك! سيتم تتبع نشاطك من الآن.');
 }
 
-module.exports = { handleMessage, sendReminderDM, STREAK_EXPIRY_MS };
+// ── DM command handler ────────────────────────────────────────────────────
+// Handles الغاء الستريك / تفعيل الستريك sent directly to the bot's DMs
+
+async function handleDMMessage(message, client) {
+  if (message.author.bot) return;
+
+  const content = message.content.trim();
+  const isDiable = content === 'الغاء الستريك';
+  const isEnable = content === 'تفعيل الستريك';
+  if (!isDiable && !isEnable) return;
+
+  const userId = message.author.id;
+
+  // Find every guild the bot shares with this user
+  const mutualGuilds = [];
+  for (const guild of client.guilds.cache.values()) {
+    try {
+      const member = await guild.members.fetch(userId).catch(() => null);
+      if (member) mutualGuilds.push({ guild, member });
+    } catch (_) {}
+  }
+
+  if (mutualGuilds.length === 0) {
+    await message.reply('⚠️ لست في أي سيرفر مشترك مع البوت.');
+    return;
+  }
+
+  if (isDiable) {
+    for (const { guild, member } of mutualGuilds) {
+      const record = await db.getUser(userId, guild.id);
+      if (!record || !record.streakEnabled) continue;
+      await db.setStreakEnabled(userId, guild.id, false);
+      await clearNickname(member, record.baseUsername);
+    }
+    await message.reply({
+      embeds: [{
+        color: 0xE74C3C,
+        title: '🚫 تم إلغاء الستريك',
+        description: [
+          'تم إيقاف تتبع الستريك الخاص بك.',
+          '',
+          'لإعادة تفعيله في أي وقت، أرسل:',
+          '`تفعيل الستريك`',
+        ].join('\n'),
+        footer: { text: 'Streak Bot' },
+        timestamp: new Date().toISOString(),
+      }],
+    });
+    return;
+  }
+
+  if (isEnable) {
+    for (const { guild, member } of mutualGuilds) {
+      const record = await db.getUser(userId, guild.id);
+      if (record?.streakEnabled) continue;
+      await db.setStreakEnabled(userId, guild.id, true);
+      // Restore nickname if they had a streak
+      if (record?.streakCount > 0) {
+        const base = record.baseUsername || stripStreakSuffix(member.displayName);
+        await setNickname(member, buildNickname(base, record.streakCount));
+      }
+    }
+    await message.reply({
+      embeds: [{
+        color: 0x2ECC71,
+        title: '✅ تم تفعيل الستريك',
+        description: [
+          'تم تفعيل تتبع الستريك الخاص بك من جديد! 🔥',
+          '',
+          'أرسل أي رسالة في السيرفر لتبدأ أو تواصل ستريكك.',
+          '',
+          'لإلغائه مستقبلاً، أرسل:',
+          '`الغاء الستريك`',
+        ].join('\n'),
+        footer: { text: 'Streak Bot' },
+        timestamp: new Date().toISOString(),
+      }],
+    });
+  }
+}
+
+module.exports = { handleMessage, handleDMMessage, sendReminderDM, STREAK_EXPIRY_MS };
