@@ -67,7 +67,7 @@ async function handleMessage(message) {
     });
     await setNickname(member, buildNickname(baseUsername, 1));
     await assignMilestoneRole(member, 1);
-    await sendStreakStartDM(message.author, 1);
+    await sendStreakStartDM(message.author, baseUsername, 1);
     return;
   }
 
@@ -118,21 +118,23 @@ async function handleMessage(message) {
 
 // ── DM helpers ────────────────────────────────────────────────────────────
 
-async function sendStreakStartDM(user, count) {
+async function sendStreakStartDM(user, displayName, count) {
   try {
     await user.send({ embeds: [{
-      color: 0xFF8C00, title: '🔥 بدأ الستريك!',
+      color: 0xFF8C00,
       description: [
-        `أهلاً **${user.username}**! 🎉`,
-        '', `لقد بدأت ستريكك اليومي وأصبح اسمك يحمل **🔥 ${count}**`,
-        '', '**كيف يعمل الستريك؟**',
+        `أهلاً **${displayName}**!`,
+        '',
+        'لقد بدأت ستريكك اليومي.',
+        '',
+        '**كيف يعمل الستريك؟**',
         '• أرسل رسالة واحدة على الأقل كل 24 ساعة للحفاظ على الستريك',
         '• كل 10 أيام متتالية تحصل على لون جديد لاسمك 🎨',
         '• ستذكّرك برسالة قبل ساعة من انتهاء الستريك',
-        '', '**الأوامر:**',
+        '',
+        '**الأوامر:**',
         '`الغاء الستريك` — لإيقاف تتبع الستريك',
         '`تفعيل الستريك` — لإعادة تفعيله',
-        '', 'حظاً موفقاً! 💪',
       ].join('\n'),
       footer: { text: 'Streak Bot' }, timestamp: new Date().toISOString(),
     }] });
