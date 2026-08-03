@@ -208,78 +208,122 @@ async function handleEnableStreak(message, member, userId, guildId) {
 async function handleDMMessage(message, client) {
   if (message.author.bot) return;
 
-  const content = message.content.trim();
-  const isDiable = content === 'الغاء الستريك';
-  const isEnable = content === 'تفعيل الستريك';
-  if (!isDiable && !isEnable) return;
+  const content  = message.content.trim();
+  const isDisable = content === 'الغاء الستريك';
+  const isEnable  = content === 'تفعيل الستريك';
+  if (!isDisable && !isEnable) return;
 
   const userId = message.author.id;
 
-  // Find every guild the bot shares with this user
+  // ── جمع كل السيرفرات المشتركة مع المستخدم ──────────────────────────────
   const mutualGuilds = [];
   for (const guild of client.guilds.cache.values()) {
-    try {
-      const member = await guild.members.fetch(userId).catch(() => null);
-      if (member) mutualGuilds.push({ guild, member });
-    } catch (_) {}
+    const member = await guild.members.fetch(userId).catch(() => null);
+    if (member) mutualGuilds.push({ guild, member });
   }
 
   if (mutualGuilds.length === 0) {
-    await message.reply('⚠️ لست في أي سيرفر مشترك مع البوت.');
+    await message.reply({ embeds: [{
+      color: 0xE67E22,
+      description: '⚠️ لست في أي سيرفر مشترك مع البوت.',
+      footer: { text: 'Streak Bot' }, timestamp: new Date().toISOString(),
+    }] });
     return;
   }
 
-  if (isDiable) {
-    for (const { guild, member } of mutualGuilds) {
-      const record = await db.getUser(userId, guild.id);
+  // ── تحميل سجلات المستخدم من MongoDB ────────────────────────────────────
+  const records = await Promise.all(
+    mutualGuilds.map(({ guild }) => db.getUser(userId, guild.id))
+  );
+
+  // ── إلغاء الستريك ─────────────────────────────────────────────────────
+  if (isDisable) {
+    // هل الستريك مُلغى بالفعل في كل السيرفرات؟
+    const alreadyAllDisabled = records.every(r => !r || !r.streakEnabled);
+    if (alreadyAllDisabled) {
+      await message.reply({ embeds: [{
+        color: 0x95A5A6,
+        title: '🚫 تم الغاء الستريك بالفعل!',
+        description: [
+          'الستريك الخاص بك مُعطَّل مسبقاً.',
+          '',
+          'لإعادة تفعيله أرسل:',
+          '`تفعيل الستريك`',
+        ].join('\n'),
+        footer: { text: 'Streak Bot' }, timestamp: new Date().toISOString(),
+      }] });
+      return;
+    }
+
+    // تطبيق الإلغاء على السيرفرات التي لا تزال مفعّلة
+    for (let i = 0; i < mutualGuilds.length; i++) {
+      const record = records[i];
       if (!record || !record.streakEnabled) continue;
+      const { guild, member } = mutualGuilds[i];
       await db.setStreakEnabled(userId, guild.id, false);
       await clearNickname(member, record.baseUsername);
     }
-    await message.reply({
-      embeds: [{
-        color: 0xE74C3C,
-        title: '🚫 تم إلغاء الستريك',
-        description: [
-          'تم إيقاف تتبع الستريك الخاص بك.',
-          '',
-          'لإعادة تفعيله في أي وقت، أرسل:',
-          '`تفعيل الستريك`',
-        ].join('\n'),
-        footer: { text: 'Streak Bot' },
-        timestamp: new Date().toISOString(),
-      }],
-    });
+
+    await message.reply({ embeds: [{
+      color: 0xE74C3C,
+      title: '🚫 تم إلغاء الستريك',
+      description: [
+        'تم إيقاف تتبع الستريك الخاص بك.',
+        '',
+        'لإعادة تفعيله في أي وقت أرسل:',
+        '`تفعيل الستريك`',
+      ].join('\n'),
+      footer: { text: 'Streak Bot' }, timestamp: new Date().toISOString(),
+    }] });
     return;
   }
 
+  // ── تفعيل الستريك ─────────────────────────────────────────────────────
   if (isEnable) {
-    for (const { guild, member } of mutualGuilds) {
-      const record = await db.getUser(userId, guild.id);
-      if (record?.streakEnabled) continue;
+    // هل الستريك مفعّل بالفعل في كل السيرفرات؟
+    const alreadyAllEnabled = records.every(r => !r || r.streakEnabled);
+    if (alreadyAllEnabled) {
+      await message.reply({ embeds: [{
+        color: 0x95A5A6,
+        title: '✅ الستريك مفعّل بالفعل!',
+        description: [
+          'الستريك الخاص بك مفعّل مسبقاً.',
+          '',
+          'أرسل أي رسالة في السيرفر لتواصل ستريكك.',
+          '',
+          'لإلغائه أرسل:',
+          '`الغاء الستريك`',
+        ].join('\n'),
+        footer: { text: 'Streak Bot' }, timestamp: new Date().toISOString(),
+      }] });
+      return;
+    }
+
+    // تطبيق التفعيل على السيرفرات المُعطَّلة
+    for (let i = 0; i < mutualGuilds.length; i++) {
+      const record = records[i];
+      if (!record || record.streakEnabled) continue;
+      const { guild, member } = mutualGuilds[i];
       await db.setStreakEnabled(userId, guild.id, true);
-      // Restore nickname if they had a streak
-      if (record?.streakCount > 0) {
+      if (record.streakCount > 0) {
         const base = record.baseUsername || stripStreakSuffix(member.displayName);
         await setNickname(member, buildNickname(base, record.streakCount));
       }
     }
-    await message.reply({
-      embeds: [{
-        color: 0x2ECC71,
-        title: '✅ تم تفعيل الستريك',
-        description: [
-          'تم تفعيل تتبع الستريك الخاص بك من جديد! 🔥',
-          '',
-          'أرسل أي رسالة في السيرفر لتبدأ أو تواصل ستريكك.',
-          '',
-          'لإلغائه مستقبلاً، أرسل:',
-          '`الغاء الستريك`',
-        ].join('\n'),
-        footer: { text: 'Streak Bot' },
-        timestamp: new Date().toISOString(),
-      }],
-    });
+
+    await message.reply({ embeds: [{
+      color: 0x2ECC71,
+      title: '✅ تم تفعيل الستريك',
+      description: [
+        'تم تفعيل تتبع الستريك الخاص بك من جديد! 🔥',
+        '',
+        'أرسل أي رسالة في السيرفر لتبدأ أو تواصل ستريكك.',
+        '',
+        'لإلغائه أرسل:',
+        '`الغاء الستريك`',
+      ].join('\n'),
+      footer: { text: 'Streak Bot' }, timestamp: new Date().toISOString(),
+    }] });
   }
 }
 
