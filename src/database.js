@@ -1,85 +1,63 @@
-const Database = require('better-sqlite3');
-const path = require('path');
-const fs = require('fs');
+const mongoose = require('mongoose');
 
-const dataDir = path.join(__dirname, '../data');
-if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+// ── Schema ─────────────────────────────────────────────────────────────────
+const streakSchema = new mongoose.Schema({
+  userId:        { type: String, required: true },
+  guildId:       { type: String, required: true },
+  baseUsername:  { type: String, default: '' },
+  streakCount:   { type: Number, default: 0 },
+  lastActivity:  { type: Number, default: 0 },
+  lastStreakDay: { type: String, default: '' },
+  streakEnabled: { type: Boolean, default: true },
+  reminderSent:  { type: Boolean, default: false },
+}, { timestamps: true });
 
-const db = new Database(path.join(dataDir, 'streak.db'));
+streakSchema.index({ userId: 1, guildId: 1 }, { unique: true });
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS streaks (
-    userId      TEXT NOT NULL,
-    guildId     TEXT NOT NULL,
-    baseUsername TEXT DEFAULT '',
-    streakCount  INTEGER DEFAULT 0,
-    lastActivity INTEGER DEFAULT 0,
-    lastStreakDay TEXT DEFAULT '',
-    streakEnabled INTEGER DEFAULT 1,
-    reminderSent  INTEGER DEFAULT 0,
-    PRIMARY KEY (userId, guildId)
-  )
-`);
+const Streak = mongoose.model('Streak', streakSchema);
 
-const stmts = {
-  get:    db.prepare('SELECT * FROM streaks WHERE userId = ? AND guildId = ?'),
-  insert: db.prepare(`
-    INSERT INTO streaks (userId, guildId, baseUsername, streakCount, lastActivity, lastStreakDay, streakEnabled, reminderSent)
-    VALUES (@userId, @guildId, @baseUsername, @streakCount, @lastActivity, @lastStreakDay, @streakEnabled, @reminderSent)
-  `),
-  update: db.prepare(`
-    UPDATE streaks SET
-      baseUsername  = @baseUsername,
-      streakCount   = @streakCount,
-      lastActivity  = @lastActivity,
-      lastStreakDay = @lastStreakDay,
-      streakEnabled = @streakEnabled,
-      reminderSent  = @reminderSent
-    WHERE userId = @userId AND guildId = @guildId
-  `),
-  allActive: db.prepare('SELECT * FROM streaks WHERE streakEnabled = 1 AND streakCount > 0'),
-  setEnabled: db.prepare('UPDATE streaks SET streakEnabled = @enabled WHERE userId = @userId AND guildId = @guildId'),
-  setReminder: db.prepare('UPDATE streaks SET reminderSent = @sent WHERE userId = @userId AND guildId = @guildId'),
-  resetStreak: db.prepare('UPDATE streaks SET streakCount = 0, lastActivity = 0, lastStreakDay = \'\', reminderSent = 0 WHERE userId = @userId AND guildId = @guildId'),
-};
-
-function getUser(userId, guildId) {
-  return stmts.get.get(userId, guildId);
-}
-
-function upsertUser(data) {
-  const existing = stmts.get.get(data.userId, data.guildId);
-  if (existing) {
-    stmts.update.run({ ...existing, ...data });
-  } else {
-    stmts.insert.run({
-      userId: data.userId,
-      guildId: data.guildId,
-      baseUsername: data.baseUsername || '',
-      streakCount: data.streakCount || 0,
-      lastActivity: data.lastActivity || 0,
-      lastStreakDay: data.lastStreakDay || '',
-      streakEnabled: data.streakEnabled !== undefined ? data.streakEnabled : 1,
-      reminderSent: data.reminderSent || 0,
-      ...data,
-    });
+// ── Connect ────────────────────────────────────────────────────────────────
+async function connectDB() {
+  const uri = process.env.MONGODB_URI;
+  if (!uri) {
+    console.error('❌ MONGODB_URI is not set in .env');
+    process.exit(1);
   }
+  await mongoose.connect(uri);
+  console.log('✅ Connected to MongoDB');
 }
 
-function getAllActiveUsers() {
-  return stmts.allActive.all();
+// ── Operations ─────────────────────────────────────────────────────────────
+
+async function getUser(userId, guildId) {
+  return Streak.findOne({ userId, guildId }).lean();
 }
 
-function setStreakEnabled(userId, guildId, enabled) {
-  stmts.setEnabled.run({ userId, guildId, enabled: enabled ? 1 : 0 });
+async function upsertUser(data) {
+  const { userId, guildId, ...rest } = data;
+  await Streak.findOneAndUpdate(
+    { userId, guildId },
+    { $set: rest },
+    { upsert: true, new: true }
+  );
 }
 
-function setReminderSent(userId, guildId, sent) {
-  stmts.setReminder.run({ userId, guildId, sent: sent ? 1 : 0 });
+async function getAllActiveUsers() {
+  return Streak.find({ streakEnabled: true, streakCount: { $gt: 0 } }).lean();
 }
 
-function resetStreak(userId, guildId) {
-  stmts.resetStreak.run({ userId, guildId });
+async function setStreakEnabled(userId, guildId, enabled) {
+  await Streak.updateOne({ userId, guildId }, { $set: { streakEnabled: enabled } });
 }
 
-module.exports = { getUser, upsertUser, getAllActiveUsers, setStreakEnabled, setReminderSent, resetStreak };
+async function setReminderSent(userId, guildId, sent) {
+  await Streak.updateOne({ userId, guildId }, { $set: { reminderSent: sent } });
+}
+
+async function resetStreak(userId, guildId) {
+  await Streak.updateOne({ userId, guildId }, {
+    $set: { streakCount: 0, lastActivity: 0, lastStreakDay: '', reminderSent: false }
+  });
+}
+
+module.exports = { connectDB, getUser, upsertUser, getAllActiveUsers, setStreakEnabled, setReminderSent, resetStreak };

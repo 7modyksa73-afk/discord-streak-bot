@@ -1,5 +1,6 @@
 require('dotenv').config();
 const { Client, GatewayIntentBits, Partials } = require('discord.js');
+const { connectDB } = require('./database');
 const { handleMessage } = require('./streakManager');
 const { startScheduler } = require('./scheduler');
 const { ensureMilestoneRoles } = require('./roleManager');
@@ -20,47 +21,57 @@ const client = new Client({
   partials: [Partials.Channel, Partials.Message],
 });
 
-client.once('ready', async () => {
-  console.log(`✅ Logged in as ${client.user.tag}`);
-  console.log(`📡 Watching ${client.guilds.cache.size} guild(s)`);
+async function main() {
+  // Connect to MongoDB first
+  await connectDB();
 
-  // Ensure milestone roles exist in all guilds
-  for (const guild of client.guilds.cache.values()) {
+  client.once('ready', async () => {
+    console.log(`✅ Logged in as ${client.user.tag}`);
+    console.log(`📡 Watching ${client.guilds.cache.size} guild(s)`);
+
+    // Ensure milestone roles exist in all guilds
+    for (const guild of client.guilds.cache.values()) {
+      try {
+        await ensureMilestoneRoles(guild);
+        console.log(`✅ Roles ready in: ${guild.name}`);
+      } catch (err) {
+        console.error(`Failed to setup roles in ${guild.name}:`, err.message);
+      }
+    }
+
+    // Start the reminder/expiry scheduler
+    startScheduler(client);
+  });
+
+  client.on('guildCreate', async (guild) => {
+    console.log(`Joined new guild: ${guild.name}`);
     try {
       await ensureMilestoneRoles(guild);
-      console.log(`✅ Roles ready in: ${guild.name}`);
     } catch (err) {
-      console.error(`Failed to setup roles in ${guild.name}:`, err.message);
+      console.error(`Failed to setup roles in new guild ${guild.name}:`, err.message);
     }
-  }
+  });
 
-  // Start the reminder/expiry scheduler
-  startScheduler(client);
+  client.on('messageCreate', async (message) => {
+    try {
+      await handleMessage(message);
+    } catch (err) {
+      console.error('Error handling message:', err);
+    }
+  });
+
+  client.on('error', (err) => {
+    console.error('Discord client error:', err);
+  });
+
+  process.on('unhandledRejection', (err) => {
+    console.error('Unhandled promise rejection:', err);
+  });
+
+  await client.login(process.env.DISCORD_TOKEN);
+}
+
+main().catch(err => {
+  console.error('Fatal error:', err);
+  process.exit(1);
 });
-
-client.on('guildCreate', async (guild) => {
-  console.log(`Joined new guild: ${guild.name}`);
-  try {
-    await ensureMilestoneRoles(guild);
-  } catch (err) {
-    console.error(`Failed to setup roles in new guild ${guild.name}:`, err.message);
-  }
-});
-
-client.on('messageCreate', async (message) => {
-  try {
-    await handleMessage(message);
-  } catch (err) {
-    console.error('Error handling message:', err);
-  }
-});
-
-client.on('error', (err) => {
-  console.error('Discord client error:', err);
-});
-
-process.on('unhandledRejection', (err) => {
-  console.error('Unhandled promise rejection:', err);
-});
-
-client.login(process.env.DISCORD_TOKEN);
